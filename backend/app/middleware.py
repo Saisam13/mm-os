@@ -20,6 +20,12 @@ from .deps import client_ip
 # token verification never depend on network posture.
 ALWAYS_OPEN = ("/healthz", "/.well-known/jwks.json")
 
+# The one browser POST that comes from a service's page instead of MM OS's own:
+# keepalive.js renewing a pass. Its route checks the origin itself, more strictly -- it must
+# be the exact origin of a registered service (routers/tokens.py, service_for_origin) -- so
+# the same-origin rule below would only ever refuse it.
+ROUTE_CHECKED_ORIGIN = ("/api/token/renew",)
+
 
 class BrowserOriginGuard(BaseHTTPMiddleware):
     """Cookie and sign-in mutations require the browser's same-origin proof.
@@ -28,7 +34,10 @@ class BrowserOriginGuard(BaseHTTPMiddleware):
     """
     async def dispatch(self, request: Request, call_next):
         if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
-            browser_route = not request.url.path.startswith("/api/agent/")
+            browser_route = (
+                not request.url.path.startswith("/api/agent/")
+                and request.url.path not in ROUTE_CHECKED_ORIGIN
+            )
             if browser_route:
                 origin = request.headers.get("origin")
                 configured = settings().public_url
@@ -100,8 +109,8 @@ class SecurityHeaders(BaseHTTPMiddleware):
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
-        # embed.js is cross-origin by design; the shell itself is never framed.
-        if not request.url.path.startswith("/embed.js"):
+        # embed.js and keepalive.js are cross-origin by design; the shell itself is never framed.
+        if not request.url.path.startswith(("/embed.js", "/keepalive.js")):
             response.headers.setdefault("X-Frame-Options", "DENY")
             response.headers.setdefault("Content-Security-Policy", CSP)
         return response

@@ -95,6 +95,19 @@ def embed_js():
     )
 
 
+# Keeps a service's pass alive while the person works (docs/05, "Keeping the pass alive").
+KEEPALIVE = EMBED.with_name("keepalive.js")
+
+
+@app.get("/keepalive.js")
+def keepalive_js():
+    return FileResponse(
+        KEEPALIVE,
+        media_type="application/javascript",
+        headers={"Cache-Control": "public, max-age=300"},
+    )
+
+
 # ── the built shell, served from the same container and port ─────────────
 # SPA fallback (orchestrator fix, live bug): a client-side route like /dashboard or
 # /admin/accounts has no file on disk, so plain StaticFiles(html=True) 404s it on a hard

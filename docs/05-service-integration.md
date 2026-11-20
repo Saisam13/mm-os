@@ -80,6 +80,49 @@ see **[docs/15 · LLM control plane](15-llm-control-plane.md)**.
 That is the whole integration. The bar reads the service session, renders in a shadow root,
 and needs no configuration — it learns the current service from the hostname.
 
+## Keeping the pass alive
+
+A tile hands the service a **15-minute pass** (the JWT in the service's own cookie). Before
+November 2026 nothing renewed it, so anyone who spent more than 15 minutes on a form lost
+their access on submit. Add one tag to the service's page:
+
+```html
+<script src="https://m-mines.in/keepalive.js" defer></script>
+```
+
+What people get: **the app stays signed in while they are working in it, and times out after
+15 minutes without activity** (typing, clicking, scrolling, touching, moving the mouse).
+In practice the pass runs out 15 to about 18 minutes after the last activity. After that,
+reopening the tile or reloading the page starts a new pass, as long as the MM OS sign-in
+(12 hours) is still alive. Without the tag, a service keeps today's fixed 15 minutes.
+
+How it works (`packages/embed/keepalive.js`):
+
+1. Every 30 s, if there was activity since the pass was issued and the pass is at least
+   3 minutes old, the page calls `POST https://m-mines.in/api/token/renew` with the MM OS
+   session cookie, then hands the new pass to `POST /_mmos/session` — the same endpoint the
+   tile's `/_mmos/accept` page uses.
+2. MM OS mints a pass **only for the registered service whose exact origin is asking**
+   (https, matching the service's `base_url`; external services never qualify). It runs
+   the tile's own checks — live MM OS session, active person, unexpired grant, no pending
+   PIN change — and audits it as `token.renew`. Admin → kill revokes renewed passes too.
+3. Each renewal is an ordinary 15-minute token, so `mmos-client` verification, the 900 s
+   lifetime cap and the 60 s revocation SLA are all unchanged.
+4. The script stops at once if MM OS refuses (signed out, access removed) or the service
+   has no working `/_mmos/session`; network errors back off and retry.
+
+**Requirements for a service:** a `/_mmos/session` endpoint (every `mmos.install(app)`
+service has one), a registered `base_url` whose origin is the page's real origin, and, if
+the service sends a Content-Security-Policy, `https://m-mines.in` in `script-src` and
+`connect-src`.
+
+**Rollout:** deploy MM OS first (it serves `/keepalive.js` and the renew endpoint), then add
+the tag to each service and redeploy it. Order is safe either way: before MM OS has the
+file the tag just fails to load and the service behaves as today. To check a service after
+deploy, open it from its tile, wait 4 minutes while clicking around, and look for a
+`POST /api/token/renew` returning 200 in the browser's network tab; `window.MMOSKeepAlive`
+in the console shows the script's state (`stopped` stays `null` while it is working).
+
 ## Dual-mode services: the structural rule
 
 Item Code Studio is one app with a public lookup and an admin console. That is the chosen
@@ -143,6 +186,7 @@ Step 4 is the payoff: access changes are data, not deployments.
 - [ ] `/_mmos/health` returns 200 and the registry dot goes green
 - [ ] heartbeat visible in `/api/admin/llm` (or shows `unreported` on purpose)
 - [ ] OS bar renders and Back-to-MM-OS works
+- [ ] `keepalive.js` tag present; after 4 minutes of clicking around, `POST /api/token/renew` returns 200
 - [ ] no mutating endpoint outside `/api/admin/*`
 - [ ] public path list is complete and minimal, public DB role is read-only
 - [ ] `/_mmos/manifest` is served and Admin → Services shows "Follows MM OS"
