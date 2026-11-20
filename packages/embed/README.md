@@ -37,3 +37,25 @@ The stub DOM above has no CSSOM, so these need eyes on an actual page:
 4. Press Cmd/Ctrl-K outside any input — the switcher opens; focus a host `<input>` and press
    it again — nothing happens.
 5. Resize the host page — the bar must never push content down by more than its own ~38px.
+
+# keepalive.js — keep the pass alive while people work
+
+Separate file, no UI, independent of the bar. MM OS serves it at `GET /keepalive.js`; a
+service includes it with one tag:
+
+```html
+<script src="https://m-mines.in/keepalive.js" defer></script>
+```
+
+While the person is typing, clicking or scrolling in the page, it renews the service's
+15-minute pass every ~3 minutes (`POST {MM OS}/api/token/renew`, then the service's own
+`POST /_mmos/session`). After 15 minutes without activity it stops and the pass runs out as
+before. Contract and rollout: `docs/05-service-integration.md`, "Keeping the pass alive".
+
+```
+node packages/embed/test/keepalive.js
+```
+
+Same style as the smoke test: the real file in a `vm` sandbox with a fake clock, fetch and
+storage — launch vs. reload, renew timing, an hour of steady typing, idle expiry, refusal,
+unsupported service, back-off, multiple tabs, idempotency.

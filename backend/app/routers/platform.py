@@ -1417,12 +1417,13 @@ def kill_user(
     )
     # jti-level, defence in depth: also kill any token we know we issued recently, in
     # case a service matches purely on jti. Recent issuance is read back from audit_log
-    # since MM OS does not otherwise keep a table of live jtis.
+    # since MM OS does not otherwise keep a table of live jtis. Renewals from keepalive.js
+    # (token.renew) are live passes too.
     recent_cutoff = now - timedelta(seconds=settings().service_token_ttl_seconds)
     recent_issues = db.scalars(
         select(AuditLog).where(
             AuditLog.actor_user_id == id,
-            AuditLog.action == "token.issue",
+            AuditLog.action.in_(("token.issue", "token.renew")),
             AuditLog.created_at >= recent_cutoff,
         )
     ).all()
