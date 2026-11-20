@@ -181,6 +181,16 @@ run("a service without /_mmos/session stops for good", async () => {
   assert.strictEqual(t.ka.renewals, 0);
 });
 
+run("a redirect from /_mmos/session is not taken for success", async () => {
+  const opaque = () => Promise.resolve({ ok: false, status: 0, type: "opaqueredirect", json: () => Promise.reject(new Error("opaque")) });
+  const t = setup({ routes: { session: opaque } });
+  await settle();
+  assert.strictEqual(sessionCalls(t)[0].opts.redirect, "manual", "must not follow redirects");
+  assert.strictEqual(t.ka.stopped, "unsupported");
+  assert.strictEqual(t.ka.renewals, 0);
+  assert.strictEqual(t.store["mmos.keepalive"], undefined, "no renewal recorded");
+});
+
 run("a network failure backs off and tries again", async () => {
   let fail = true;
   const t = setup({

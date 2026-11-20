@@ -127,11 +127,15 @@
           method: "POST",
           credentials: "same-origin",
           cache: "no-store",
+          // A redirect means this is not the standard seam (a 303 to a login page would
+          // otherwise come back as a 200 page and look like success).
+          redirect: "manual",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ token: data.access_token })
         }).then(function (r) {
           if (r.status >= 500) throw new Error("session " + r.status);
           // 404: this service has no standard MM OS seam. 401/403: it refused the pass.
+          // A redirect arrives as an opaque response (status 0, not ok).
           if (!r.ok) { state.stopped = "unsupported"; throw STOP; }
           state.renewals += 1;
           state.failures = 0;
