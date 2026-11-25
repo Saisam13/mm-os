@@ -498,6 +498,30 @@ def google_callback(request: Request, code: str | None = None, state: str | None
 
 
 # -- PIN login ----------------------------------------------------------------
+def _employee_for_typed_code(db: OrmSession, typed: str) -> Employee | None:
+    """The one employee a typed code means, matched the way first sign-in matches it.
+
+    Records hold both styles -- "MM05" from the original seed, "MM5" from the people-sheet
+    import -- and first sign-in (`_same_code`) accepts MM05 == MM5 == mm-005, so people learn
+    whichever form they typed there. PIN login used to demand the exact stored text and
+    answered "Incorrect employee code or PIN" to everyone else. Exact text still wins; then
+    the MM number; then, for non-MM codes, the same text ignoring case. A typed code that
+    matches two different people matches nobody.
+    """
+    if not typed:
+        return None
+    exact = db.scalar(select(Employee).where(Employee.employee_code == typed))
+    if exact is not None:
+        return exact
+    wanted = normalize_code(typed)
+    if wanted:
+        same = lambda e: normalize_code(e.employee_code) == wanted  # noqa: E731
+    else:
+        same = lambda e: e.employee_code.strip().upper() == typed.upper()  # noqa: E731
+    matches = [e for e in db.scalars(select(Employee)) if e.employee_code and same(e)]
+    return matches[0] if len(matches) == 1 else None
+
+
 @router.post("/pin")
 def pin_login(request: Request, body: dict, db: OrmSession = Depends(get_db)):
     cfg = settings()
@@ -516,9 +540,10 @@ def pin_login(request: Request, body: dict, db: OrmSession = Depends(get_db)):
     employee_code = str(body.get("employee_code") or "").strip()
     pin = str(body.get("pin") or "")
 
+    employee = _employee_for_typed_code(db, employee_code)
     user = db.scalar(
-        select(User).join(Employee, User.employee_id == Employee.id).where(Employee.employee_code == employee_code).with_for_update(of=User).execution_options(populate_existing=True)
-    )
+        select(User).where(User.employee_id == employee.id).with_for_update().execution_options(populate_existing=True)
+    ) if employee is not None else None
     if user is None:
         audit(db, action="login.pin.failed", ip=ip, reason="unknown_code", employee_code=employee_code)
         db.commit()
