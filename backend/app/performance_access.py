@@ -1,5 +1,6 @@
 """Resolve Performance roles from MM OS's employee directory and explicit grants."""
 from datetime import datetime, timezone
+from dataclasses import dataclass
 
 from sqlalchemy import delete, or_, select
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
@@ -10,6 +11,11 @@ from .models import Employee, Grant, PerformanceAccessDenial, Service, ServiceRo
 from .provision import FUNCTIONAL_JOB_TITLE
 
 SLUG = "performance"
+
+@dataclass(frozen=True)
+class PlatformAdminRole:
+    key: str = "platform_admin"
+    permissions: tuple = ("participate", "manage", "screen", "rate_management", "executive")
 
 # Automatic assignments cannot acquire unrelated permissions from an edited role.
 _AUTOMATIC_PERMISSIONS = {
@@ -62,7 +68,11 @@ def eligible(user: User, employee: Employee | None) -> bool:
 
 def effective_access(db, user: User, employee: Employee | None, service: Service, *, now=None):
     """Return (roles, explicit expiries). Any explicit assignment suppresses derivation."""
-    if not eligible(user, employee) or not service.is_active or service.launch_mode == "external":
+    if not user.is_active or not service.is_active or service.launch_mode == "external":
+        return [], []
+    if user.is_platform_admin and employee and employee.status == "active" and employee.job_title != FUNCTIONAL_JOB_TITLE:
+        return [PlatformAdminRole()], []
+    if not eligible(user, employee):
         return [], []
     now = now or datetime.now(timezone.utc)
     grants = list(db.scalars(select(Grant).where(
