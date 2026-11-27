@@ -799,6 +799,9 @@ def delete_grant(
         service_id=grant.service_id,
         ip=client_ip(request),
     )
+    if db.get(Service, grant.service_id).slug == "performance":
+        from ..performance_access import set_automatic_access
+        set_automatic_access(db, grant.user_id, enabled=False)
     db.delete(grant)
     db.commit()
     return {"ok": True}
@@ -918,6 +921,9 @@ def batch_grants(
         )))
         wanted = {r.id for r in roles}
         if replace:
+            if service.slug == "performance":
+                from ..performance_access import set_automatic_access
+                set_automatic_access(db, user.id, enabled=bool(wanted))
             for grant in existing:
                 if grant.service_role_id not in wanted:
                     db.delete(grant)

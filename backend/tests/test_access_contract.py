@@ -6,16 +6,21 @@ swapped for one whose transport answers from a routing table keyed on the URL.
 from __future__ import annotations
 
 import hashlib
+from types import SimpleNamespace
 import json
 from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
 import jwt
+
+
 from sqlalchemy import select
 
 from app import access_contract, models
+from app.config import settings
 from app.security import permissions_version
+from app.seed import seed_services
 
 PERMS = {"view": "See purchase orders", "edit": "Change purchase orders", "setup": "Settings"}
 
@@ -224,6 +229,50 @@ def test_import_from_service_without_manifest_says_so(client, admin, make_servic
 
 
 # ── 3. pv claim ───────────────────────────────────────────────────────────────
+def test_performance_launch_uses_manifest_and_explicit_grant(
+    client, db, admin, fake_web, make_user, monkeypatch, sign_in,
+):
+    base_url = "https://tracker.example.org"
+    monkeypatch.setenv("MMOS_SVC_PERFORMANCE_URL", base_url)
+    seed_services(db)
+    db.commit()
+    fake_web[f"{base_url}/_mmos/manifest"] = manifest(
+        "performance", perms={"participate": "Use performance tracking"},
+        roles=[{"key": "employee", "name": "Employee or manager", "permissions": ["participate"]}],
+    )
+
+    draft = client.get("/api/admin/services/performance/roles/from-service")
+    assert draft.status_code == 200
+    role_file = draft.json()["file"]
+    assert not role_file["roles"][0]["default"]
+    applied = client.post("/api/admin/services/performance/roles/import?dry_run=false", json=role_file)
+    assert applied.status_code == 200
+    assert applied.json()["grants_created"] == []
+
+    employee = make_user()
+    sign_in(employee)
+    assert "performance" in {s["slug"] for s in client.get("/api/me").json()["services"]}
+    assert client.post("/api/token/service", json={"slug": "performance"}).status_code == 200
+
+    sign_in(admin)
+    granted = client.post("/api/admin/grants", json={
+        "user_id": str(employee.id), "slug": "performance", "role": "employee",
+    })
+    assert granted.status_code == 201, granted.text
+
+    sign_in(employee)
+    tile, = client.get("/api/me").json()["services"]
+    assert (tile["slug"], tile["launch_mode"], tile["base_url"]) == ("performance", "embed", base_url)
+    issued = client.post("/api/token/service", json={"slug": "performance"})
+    assert issued.status_code == 200, issued.text
+    token = issued.json()["access_token"]
+    assert issued.json()["launch_url"] == f"{base_url}/_mmos/accept#token={token}"
+    public_key, = client.get("/.well-known/jwks.json").json()["keys"]
+    claims = jwt.decode(token, jwt.PyJWK.from_dict(public_key), algorithms=["RS256"],
+                        audience="performance", issuer=settings().issuer)
+    assert claims["roles"] == ["employee"] and claims["permissions"] == ["participate"]
+
+
 def test_service_token_carries_pv(client, db, make_user, sign_in, make_service, make_grant):
     service, made = _svc(make_service, "po-pv", catalog=PERMS, roles=("viewer", "editor"))
     db.expire_all()
@@ -331,3 +380,16 @@ def test_view_as_matches_the_token(client, db, make_user, sign_in, make_service,
 def test_view_as_unknown_person(client, admin):
     import uuid
     assert client.get(f"/api/admin/people/{uuid.uuid4()}/access").status_code == 404
+
+
+@pytest.mark.parametrize("title,department,band,approval,expected", [
+    ("HR Manager", "Human Resources", "L2", None, "hr"),
+    ("HR Manager", "Operations", "L2", None, "employee"),
+    ("CEO", "Corporate", "L5", None, "executive"),
+    ("General Manager", "Operations", "L4", None, "management"),
+    ("Associate", "Operations", "L1", None, "employee"),
+])
+def test_performance_directory_mapping(title, department, band, approval, expected):
+    from app.performance_access import _directory_role
+    person = SimpleNamespace(job_title=title, hr_department=department, band=band, approval_level=approval)
+    assert _directory_role(person) == expected

@@ -48,6 +48,7 @@ services:
       MMOS_COOKIE_SECURE: "${MMOS_COOKIE_SECURE:-false}"
       MMOS_COOKIE_DOMAIN: "${MMOS_COOKIE_DOMAIN:-}"
       MMOS_ISSUER: "${MMOS_ISSUER:-http://localhost:8000}"
+      MMOS_SVC_PERFORMANCE_URL: "${MMOS_SVC_PERFORMANCE_URL:-}"
     volumes:
       - mmos_keydata:/data
     # Inlined rather than a script file: deploy/ is excluded from the build context by

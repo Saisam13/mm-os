@@ -692,6 +692,9 @@ def _apply_grants(db, parsed, services, sheet_users, *, actor, skip, now) -> lis
             db.add(Revocation(subject=user.subject, service_id=service.id, reason="grant_removed",
                               revoked_by=actor.id if actor else None, revoked_at=now,
                               purge_after=now + roles_io._REVOCATION_TTL))
+            if service.slug == "performance":
+                from .performance_access import set_automatic_access
+                set_automatic_access(db, user.id, enabled=False)
             db.delete(grant)
         db.flush()
     return out

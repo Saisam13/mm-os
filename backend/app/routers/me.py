@@ -101,6 +101,13 @@ def me(
         .order_by(Service.sort_order, Service.name)
     ).all()
 
+    from ..performance_access import effective_access
+    performance = db.scalar(select(Service).where(Service.slug == "performance", Service.is_active.is_(True)))
+    if performance:
+        roles, _ = effective_access(db, user, employee, performance)
+        rows = [row for row in rows if row[1].id != performance.id]
+        rows.extend((None, performance, role) for role in roles)
+        rows.sort(key=lambda row: (row[1].sort_order, row[1].name))
     by_service: dict[str, dict] = {}
     for _grant, service, role in rows:
         item = by_service.setdefault(service.slug, {

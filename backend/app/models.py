@@ -260,6 +260,16 @@ class Grant(Base):
     )
 
 
+class PerformanceAccessDenial(Base):
+    """A durable opt-out of role derivation from the employee directory."""
+
+    __tablename__ = "performance_access_denials"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
 # ── sessions and revocation ───────────────────────────────────────────────
 class Session(Base):
     __tablename__ = "sessions"

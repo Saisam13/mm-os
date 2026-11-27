@@ -57,6 +57,7 @@ services:
       MMOS_COOKIE_DOMAIN: "${MMOS_COOKIE_DOMAIN:-}"
       MMOS_ISSUER: "${MMOS_ISSUER:?preserve the current token issuer}"
       MMOS_PUBLIC_URL: "${MMOS_PUBLIC_URL:?set the actual HTTPS MMOS website origin}"
+      MMOS_SVC_PERFORMANCE_URL: "${MMOS_SVC_PERFORMANCE_URL:-}"
     volumes:
       - mmos_keydata:/data
     # Migrate the backed-up database before replacing the API container. Startup does

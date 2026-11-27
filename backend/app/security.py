@@ -127,6 +127,9 @@ def mint_service_token(
         "pv": permissions_version(permissions),
         "platform_admin": user.is_platform_admin,
     }
+    if service_slug == "performance":
+        claims["job_title"] = employee.job_title or ""
+        claims["directory_employee"] = employee.status == "active" and claims["actor_type"] == "human"
     token = jwt.encode(
         claims, _private_pem, algorithm="RS256", headers={"kid": cfg.signing_key_id}
     )
