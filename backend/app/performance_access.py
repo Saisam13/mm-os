@@ -15,7 +15,7 @@ SLUG = "performance"
 @dataclass(frozen=True)
 class PlatformAdminRole:
     key: str = "platform_admin"
-    permissions: tuple = ("participate", "manage", "screen", "rate_management", "executive")
+    permissions: tuple = ("administer",)
 
 # Automatic assignments cannot acquire unrelated permissions from an edited role.
 _AUTOMATIC_PERMISSIONS = {

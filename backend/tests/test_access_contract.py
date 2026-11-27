@@ -393,3 +393,23 @@ def test_performance_directory_mapping(title, department, band, approval, expect
     from app.performance_access import _directory_role
     person = SimpleNamespace(job_title=title, hr_department=department, band=band, approval_level=approval)
     assert _directory_role(person) == expected
+
+
+def test_performance_platform_admin_is_basic_only(client, db, make_user, make_employee, make_service, sign_in):
+    from app.config import settings
+    import jwt
+    service = make_service(slug="performance", base_url="https://tracker.example.org")
+    employee = make_employee(employee_code="MM-ITADMIN", band="N/A")
+    user = make_user(employee=employee, is_platform_admin=True)
+    sign_in(user)
+    tiles = client.get("/api/me").json()["services"]
+    tile = next(t for t in tiles if t["slug"] == "performance")
+    assert tile["roles"] == ["platform_admin"]
+    response = client.post("/api/token/service", json={"slug": "performance"})
+    assert response.status_code == 200, response.text
+    public_key, = client.get("/.well-known/jwks.json").json()["keys"]
+    claims = jwt.decode(response.json()["access_token"], jwt.PyJWK.from_dict(public_key),
+                        algorithms=["RS256"], audience="performance", issuer=settings().issuer)
+    assert claims["roles"] == ["platform_admin"]
+    assert claims["permissions"] == ["administer"]
+    assert claims["platform_admin"] is True
