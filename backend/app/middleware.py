@@ -99,7 +99,7 @@ CSP = "; ".join([
     "img-src 'self' data:",
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com",
-    "frame-src 'self' https://*.m-mines.in https://*.m-mines.com",
+    "frame-src 'self' https://*.m-mines.in https://*.m-mines.com https://erp-chatbot.200.234.36.153.sslip.io",
 ])
 
 

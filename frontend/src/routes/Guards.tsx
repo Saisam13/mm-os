@@ -2,6 +2,7 @@ import React from 'react'
 import { Navigate, Outlet } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import { TopNav } from '../components/TopNav'
+import { AssistantLauncher } from '../components/AssistantLauncher'
 
 // Everything behind sign-in shares the top nav. A 401 anywhere clears `me`
 // in AuthContext, which sends the visitor back to the entry page from here.
@@ -18,6 +19,7 @@ export function ProtectedLayout() {
       <div className="body">
         <Outlet />
       </div>
+      <AssistantLauncher />
     </div>
   )
 }
