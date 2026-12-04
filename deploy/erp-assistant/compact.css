@@ -1,0 +1,66 @@
+/* ERP Support: narrow layouts, including the MM OS floating iframe.
+   Loaded after the chatbot's base styles; desktop layouts retain their spacing. */
+@media (max-width: 600px) {
+  [data-testid="stAppViewContainer"] { overflow-x: hidden; }
+  [data-testid="stHeader"] { height: 32px !important; }
+  [data-testid="stMainBlockContainer"] {
+    max-width: 100% !important;
+    padding: 38px 14px 12px !important;
+  }
+  [data-testid="stVerticalBlock"] { gap: 10px !important; }
+  [data-testid="stBottom"] { background: var(--bg-main) !important; }
+  [data-testid="stBottomBlockContainer"] {
+    max-width: 100% !important;
+    padding: 6px 12px 12px !important;
+  }
+  div[data-testid="stChatInput"] {
+    width: 100% !important;
+    max-width: 100% !important;
+    bottom: auto !important;
+    margin: 0 !important;
+    padding: 2px !important;
+    border-radius: 16px !important;
+    box-shadow: 0 3px 12px rgba(0,0,0,.16) !important;
+  }
+  [data-testid="stChatInput"] > div { padding: 8px 10px !important; }
+  [data-testid="stChatInput"] textarea {
+    font-size: 14px !important;
+    line-height: 20px !important;
+    min-height: 28px !important;
+    max-height: 96px !important;
+  }
+  [data-testid="stChatMessage"] {
+    gap: 8px !important;
+    padding: 8px 0 !important;
+    min-width: 0 !important;
+  }
+  [data-testid="stChatMessageContent"] { min-width: 0; overflow-wrap: anywhere; }
+  [data-testid="stChatMessageContent"] p,
+  [data-testid="stChatMessageContent"] li { font-size: 14px !important; line-height: 1.6 !important; }
+  [data-testid="stChatMessageContent"] ol,
+  [data-testid="stChatMessageContent"] ul { padding-left: 20px !important; }
+  [data-testid="stChatMessageContent"] pre { max-width: 100%; overflow-x: auto; }
+  div[data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) {
+    max-width: 92% !important;
+    border-radius: 14px !important;
+    padding: 9px 12px !important;
+  }
+  div[data-testid="stChatMessage"] [data-testid="stChatMessageAvatarAssistant"] {
+    width: 26px !important; height: 26px !important; flex: 0 0 26px !important;
+  }
+  [data-testid="stCaptionContainer"] { text-align: left !important; }
+  [data-testid="stCaptionContainer"] p { font-size: 11px !important; line-height: 1.5 !important; }
+  [data-testid="stToggle"] p { font-size: 12px !important; }
+  .erp-voice-label { display: none !important; }
+  .erp-chat-welcome-space { height: 12px !important; }
+  [data-testid="stExpander"] { border-radius: 10px !important; }
+  [data-testid="stDownloadButton"] button { min-height: 36px !important; }
+  [data-testid="stSidebar"] {
+    width: min(280px, calc(100vw - 48px)) !important;
+    min-width: 0 !important;
+    max-width: calc(100vw - 48px) !important;
+  }
+  [data-testid="stSidebarUserContent"] { padding: 16px 12px !important; }
+  h1, h2, h3 { overflow-wrap: anywhere; }
+  .voice-call-container { padding: 16px !important; border-radius: 14px !important; }
+}
