@@ -103,10 +103,10 @@
 }
 .assistant-chat-footer .btn-q { font-size: 12px; min-height: 32px; padding: 5px 9px; }
 @media (max-width: 480px) {
-  .assistant-widget { right: max(8px, env(safe-area-inset-right)); bottom: max(8px, env(safe-area-inset-bottom)); }
-  .assistant-launcher { width: 54px; padding: 14px; justify-content: center; }
+  .assistant-widget { left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right)); bottom: max(8px, env(safe-area-inset-bottom)); }
+  .assistant-launcher { width: 54px; padding: 14px; justify-content: center; align-self: flex-end; }
   .assistant-launcher span { display: none; }
-  .assistant-chat { width: calc(100vw - 16px); height: calc(100dvh - 76px); border-radius: var(--r-lg); }
+  .assistant-chat { width: 100%; height: calc(100dvh - 76px); border-radius: var(--r-lg); }
 }
 @media (max-height: 500px) {
   .assistant-chat { height: calc(100dvh - 76px); }
