@@ -5,9 +5,10 @@
   [data-testid="stHeader"] { height: 32px !important; }
   [data-testid="stMainBlockContainer"] {
     max-width: 100% !important;
-    padding: 38px 14px 12px !important;
+    padding: 32px 14px 12px !important;
   }
-  [data-testid="stVerticalBlock"] { gap: 10px !important; }
+  [data-testid="stVerticalBlock"] { gap: 8px !important; }
+  [data-testid="stHorizontalBlock"] { gap: 8px !important; }
   [data-testid="stBottom"] { background: var(--bg-main) !important; }
   [data-testid="stBottomBlockContainer"] {
     max-width: 100% !important;
@@ -53,6 +54,9 @@
   [data-testid="stToggle"] p { font-size: 12px !important; }
   .erp-voice-label { display: none !important; }
   .erp-chat-welcome-space { height: 12px !important; }
+  [data-testid="stElementContainer"]:has(.erp-chat-hero) { display: none !important; }
+  .erp-chat-welcome-title { margin: 0 !important; font-size: 21px !important; line-height: 1.3 !important; }
+  .erp-chat-welcome-copy { margin: 0 0 8px !important; font-size: 12px !important; line-height: 1.5 !important; }
   [data-testid="stExpander"] { border-radius: 10px !important; }
   [data-testid="stDownloadButton"] button { min-height: 36px !important; }
   [data-testid="stSidebar"] {
