@@ -110,6 +110,7 @@ export function PeoplePage() {
         <PersonDrawer
           employee={selected}
           isAdmin={Boolean(me?.user.is_platform_admin)}
+          canResetPin={Boolean(me?.user.is_platform_admin || me?.user.capabilities?.includes('credentials.reset'))}
           departments={departments}
           onClose={() => setSelected(null)}
           onSaved={(updated) => {
@@ -126,12 +127,14 @@ export function PeoplePage() {
 function PersonDrawer({
   employee,
   isAdmin,
+  canResetPin,
   departments,
   onClose,
   onSaved,
 }: {
   employee: AdminEmployee
   isAdmin: boolean
+  canResetPin: boolean
   departments: AdminDepartment[]
   onClose: () => void
   onSaved: (e: AdminEmployee) => void
@@ -141,6 +144,8 @@ function PersonDrawer({
   const [pin, setPin] = useState('')
   const [pinBusy, setPinBusy] = useState(false)
   const [pinMsg, setPinMsg] = useState<string | null>(null)
+  const [pinError, setPinError] = useState<string | null>(null)
+  const [issuedPin, setIssuedPin] = useState<string | null>(null)
   const [confirmDeactivate, setConfirmDeactivate] = useState<{ grantCount: number } | null>(null)
   const [deactivating, setDeactivating] = useState(false)
 
@@ -192,26 +197,19 @@ function PersonDrawer({
     }
   }
 
-  async function setNewPin() {
-    if (!employee.user_id || !pin.trim()) return
-    setPinBusy(true)
-    setPinMsg(null)
-    try {
-      await mmosApi.admin.setPin(employee.user_id, pin.trim())
-      setPinMsg('PIN set.')
-      setPin('')
-    } finally {
-      setPinBusy(false)
-    }
-  }
-
-  async function clearPin() {
+  async function updatePin(value?: string | null) {
     if (!employee.user_id) return
     setPinBusy(true)
     setPinMsg(null)
+    setPinError(null)
+    setIssuedPin(null)
     try {
-      await mmosApi.admin.setPin(employee.user_id, null)
-      setPinMsg('PIN cleared.')
+      const result = await mmosApi.admin.setPin(employee.user_id, value)
+      if (result.pin) setIssuedPin(result.pin)
+      else setPinMsg('PIN cleared.')
+      setPin('')
+    } catch (error) {
+      setPinError(error instanceof Error ? error.message : 'Could not update the PIN.')
     } finally {
       setPinBusy(false)
     }
@@ -247,17 +245,21 @@ function PersonDrawer({
       </div>
       <button className="btn-act" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
 
-      {employee.auth_type === 'local_pin' ? (
+      {canResetPin && employee.user_id && !employee.is_platform_admin ? (
         <>
           <div className="eyebrow" style={{ margin: '22px 0 8px' }}>PIN</div>
-          {pinMsg ? <div className="chip pet" style={{ marginBottom: 8 }}>{pinMsg}</div> : null}
+          {pinMsg ? <div className="chip pet" role="status" style={{ marginBottom: 8 }}>{pinMsg}</div> : null}
+          {pinError ? <div className="form-err" role="alert">{pinError}</div> : null}
+          {issuedPin ? <p role="status">Temporary PIN <strong><code>{issuedPin}</code></strong>. Share it privately. The user must change it at sign-in.</p> : null}
           <div className="field">
-            <label htmlFor="e-pin">New PIN</label>
-            <input id="e-pin" value={pin} onChange={(e) => setPin(e.target.value)} inputMode="numeric" />
+            <label htmlFor="e-pin">Custom temporary PIN (optional)</label>
+            <input id="e-pin" type="password" value={pin} onChange={(e) => setPin(e.target.value)} inputMode="numeric" autoComplete="new-password" />
           </div>
           <div className="row-actions">
-            <button className="btn-q" onClick={setNewPin} disabled={pinBusy || !pin.trim()}>Issue / reset PIN</button>
-            <button className="btn-q" onClick={clearPin} disabled={pinBusy}>Clear PIN</button>
+            <button className="btn-q" onClick={() => updatePin(pin.trim() || undefined)} disabled={pinBusy}>
+              {pin.trim() ? 'Set temporary PIN' : 'Generate temporary PIN'}
+            </button>
+            <button className="btn-q" onClick={() => updatePin(null)} disabled={pinBusy}>Clear PIN</button>
           </div>
         </>
       ) : null}

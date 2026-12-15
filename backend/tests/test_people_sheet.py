@@ -18,6 +18,7 @@ from app.people_sheet import FIXED, build_workbook, service_columns
 @pytest.mark.parametrize("raw, code", [
     ("MM00115", "MM115"), ("mm-115", "MM115"), ("MM 115", "MM115"), (115.0, "MM115"), ("115", "MM115"),
     ("MM05", "MM5"), ("NA", None), ("..", None), ("test1234", None), ("MM0", None), (None, None),
+    ("INT0001", "INT0001"), ("int-1", "INT0001"), ("INT 17", "INT0017"), ("INT0000", None),
 ])
 def test_normalize_code(raw, code):
     assert normalize_code(raw) == code

@@ -112,7 +112,7 @@ export function EntryPage() {
               <div className="f2">
                 <div>
                   <label className="fl" htmlFor="ec">Employee code</label>
-                  <input id="ec" className="fi" value={code} onChange={(e) => setCode(e.target.value)} required autoComplete="username" />
+                  <input id="ec" className="fi" value={code} onChange={(e) => setCode(e.target.value)} placeholder="MM115 or INT0001" required autoComplete="username" />
                 </div>
                 <div>
                   <label className="fl" htmlFor="pin">PIN</label>

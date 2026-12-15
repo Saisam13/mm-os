@@ -504,9 +504,9 @@ def _employee_for_typed_code(db: OrmSession, typed: str) -> Employee | None:
     Records hold both styles -- "MM05" from the original seed, "MM5" from the people-sheet
     import -- and first sign-in (`_same_code`) accepts MM05 == MM5 == mm-005, so people learn
     whichever form they typed there. PIN login used to demand the exact stored text and
-    answered "Incorrect employee code or PIN" to everyone else. Exact text still wins; then
-    the MM number; then, for non-MM codes, the same text ignoring case. A typed code that
-    matches two different people matches nobody.
+    answered "Incorrect employee code or PIN" to everyone else. Exact text wins, followed by
+    the normalized MM or INT number, or case-insensitive text for other codes. An ambiguous
+    match is refused.
     """
     if not typed:
         return None
@@ -659,12 +659,14 @@ def _find_employee_by_code(db: OrmSession, code: str) -> Employee | None:
     emp = db.scalar(select(Employee).where(Employee.employee_code == code))
     if emp is not None:
         return emp
-    return next((e for e in db.scalars(select(Employee)) if normalize_code(e.employee_code) == code), None)
+    matches = [e for e in db.scalars(select(Employee)) if normalize_code(e.employee_code) == code]
+    if len(matches) > 1:
+        raise HTTPException(409, _CODE_TAKEN)
+    return matches[0] if matches else None
 
 
 def _same_code(stored: str, typed: str) -> bool:
-    """MM codes compare by number (MM05 == MM5 == mm-005); anything else (MM-ITADMIN)
-    compares as typed, ignoring case."""
+    """MM and INT codes compare by prefix and number. Other codes ignore case."""
     a, b = normalize_code(stored), normalize_code(typed)
     if a and b:
         return a == b
@@ -725,7 +727,7 @@ def onboard(request: Request, body: dict, db: OrmSession = Depends(get_db)):
     code = normalize_code(typed)
     pin = str(body.get("pin") or "")
     if not typed:
-        raise HTTPException(422, {"error": "bad_code", "message": "Enter your employee code, e.g. MM115."})
+        raise HTTPException(422, {"error": "bad_code", "message": "Enter your employee code, e.g. MM115 or INT0001."})
 
     pending = _read_onboard_cookie(request)
     if pending is None:
@@ -774,7 +776,7 @@ def onboard(request: Request, body: dict, db: OrmSession = Depends(get_db)):
         action = "onboard.personal"
     elif pending["mode"] == "new":
         if code is None:
-            raise HTTPException(422, {"error": "bad_code", "message": "Employee codes look like MM115."})
+            raise HTTPException(422, {"error": "bad_code", "message": "Employee codes look like MM115 or INT0001."})
         if db.scalar(select(User).where(func.lower(User.login_email) == email)):
             raise HTTPException(409, {"error": "already_onboarded", "message": "This Google account already has MM OS access. Sign in again."})
         emp = _find_employee_by_code(db, code)

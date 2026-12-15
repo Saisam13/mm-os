@@ -62,10 +62,14 @@ def test_non_mm_code_still_matches_as_typed(client, monkeypatch, google_key, db,
 
 
 # ── personal Gmail listed by the sheet ─────────────────────────────────────────
+@pytest.mark.parametrize("stored, typed, wrong_code", [
+    ("MM77", "MM77", "MM78"),
+    ("INT0001", "int-1", "MM1"),
+])
 def test_listed_personal_gmail_needs_the_right_code_then_signs_in_directly(
-    client, monkeypatch, google_key, db, make_employee, make_user
+    client, monkeypatch, google_key, db, make_employee, make_user, stored, typed, wrong_code
 ):
-    emp = make_employee(employee_code="MM77", work_email="own.name@m-mines.com")
+    emp = make_employee(employee_code=stored, work_email="own.name@m-mines.com")
     user = make_user(pin_set_at=None, employee=emp, login_email="own.name@m-mines.com")
     db.add(PersonalEmail(email="own.name@gmail.com", user_id=user.id))
     db.commit()
@@ -76,13 +80,13 @@ def test_listed_personal_gmail_needs_the_right_code_then_signs_in_directly(
     status = client.get("/api/auth/onboard").json()
     assert status["mode"] == "personal" and status["has_pin"] is False
 
-    wrong = client.post("/api/auth/onboard", json={"employee_code": "MM78", "pin": "2468"})
+    wrong = client.post("/api/auth/onboard", json={"employee_code": wrong_code, "pin": "2468"})
     assert wrong.status_code == 422
     assert db.get(PersonalEmail, "own.name@gmail.com").verified_at is None
 
-    ok = client.post("/api/auth/onboard", json={"employee_code": "MM77", "pin": "2468"})
+    ok = client.post("/api/auth/onboard", json={"employee_code": typed, "pin": "2468"})
     assert ok.status_code == 200 and ok.json()["next"] == "/services"
-    assert client.get("/api/me").json()["user"]["employee_code"] == "MM77"
+    assert client.get("/api/me").json()["user"]["employee_code"] == stored
     db.expire_all()
     assert db.get(PersonalEmail, "own.name@gmail.com").verified_at is not None
 
@@ -113,17 +117,58 @@ def test_unlisted_gmail_is_always_refused(client, monkeypatch, google_key, db):
     assert resp.status_code == 401 and resp.json()["error"] == "hd_mismatch"
 
 
+def test_admin_issues_temporary_pin_to_intern_with_gmail(
+    client, monkeypatch, google_key, db, make_user, sign_in
+):
+    admin = make_user(is_platform_admin=True)
+    sign_in(admin)
+    department = models.Department(name="Engineering", key="engineering")
+    db.add(department)
+    db.commit()
+
+    email = "test.intern@gmail.com"
+    created = client.post("/api/admin/people", json={"employee": {
+        "employee_code": "INT0001", "full_name": "Test Intern", "work_email": email,
+        "department_id": str(department.id), "division": "Engineering", "job_title": "Intern",
+        "band": "Intern",
+    }})
+    assert created.status_code == 201
+    user_id = created.json()["user"]["id"]
+    issued = client.post(f"/api/admin/users/{user_id}/pin", json={})
+    assert issued.status_code == 200
+    temporary_pin = issued.json()["pin"]
+    assert len(temporary_pin) == 6 and temporary_pin.isdigit()
+
+    client.cookies.clear()
+    google = _google_login(client, monkeypatch, google_key, email=email, hd=None)
+    assert google.status_code == 302
+    me = client.get("/api/me").json()["user"]
+    assert me["employee_code"] == "INT0001" and me["must_change_pin"] is True
+
+    client.cookies.clear()
+    pin_login = client.post("/api/auth/pin", json={"employee_code": "int-1", "pin": temporary_pin})
+    assert pin_login.status_code == 200 and pin_login.json()["must_change"] is True
+    new_pin = "4321"
+    changed = client.post("/api/auth/pin/change", json={"pin": temporary_pin, "new_pin": new_pin})
+    assert changed.status_code == 200
+    client.cookies.clear()
+    assert client.post("/api/auth/pin", json={"employee_code": "INT0001", "pin": temporary_pin}).status_code == 401
+    permanent = client.post("/api/auth/pin", json={"employee_code": "INT0001", "pin": new_pin})
+    assert permanent.status_code == 200 and permanent.json()["must_change"] is False
+
+
 # ── company address not in the sheet ───────────────────────────────────────────
+@pytest.mark.parametrize("typed, stored", [("MM-0901", "MM901"), ("int-1", "INT0001")])
 def test_unknown_company_address_gets_unassigned_account_with_lowest_roles(
-    client, monkeypatch, google_key, db, lowest
+    client, monkeypatch, google_key, db, lowest, typed, stored
 ):
     resp = _google_login(client, monkeypatch, google_key, email="new.joiner@m-mines.com", name="New Joiner")
     assert resp.headers["location"] == "/welcome"
     assert client.get("/api/auth/onboard").json()["mode"] == "new"
 
-    ok = client.post("/api/auth/onboard", json={"employee_code": "MM-0901", "pin": "8642"})
+    ok = client.post("/api/auth/onboard", json={"employee_code": typed, "pin": "8642"})
     assert ok.status_code == 200
-    emp = db.scalar(select(models.Employee).where(models.Employee.employee_code == "MM901"))
+    emp = db.scalar(select(models.Employee).where(models.Employee.employee_code == stored))
     assert emp is not None and emp.hr_department == UNASSIGNED and emp.full_name == "New Joiner"
     me = client.get("/api/me").json()
     assert {s["slug"]: s["role"] for s in me["services"]} == {"desk": "requester"}  # no default on "sales"

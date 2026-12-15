@@ -116,26 +116,35 @@ def canonical_department(raw) -> tuple[str | None, str | None]:
 
 
 # ── employee codes ────────────────────────────────────────────────────────────
-_CODE_RE = re.compile(r"^MM[\s\-_.]*(\d+)$")
+_CODE_RE = re.compile(r"(MM|INT)[\s\-_.]*(\d+)")
 
 
 def normalize_code(raw) -> str | None:
-    """`MM` + the number, no zero padding, no separators: "MM00115", "mm-115", "MM 115" and
-    115.0 (a number cell) all become "MM115". Returns None when there is no usable number."""
+    """Normalize numbered employee codes, e.g. MM115 and INT0001.
+
+    Ignore separators and padding when matching. Bare numbers keep the legacy MM prefix.
+    """
     if raw is None:
         return None
     if isinstance(raw, float) and raw.is_integer():
         raw = int(raw)
     text = str(raw).strip().upper()
     if re.fullmatch(r"\d+(\.0+)?", text):
+        prefix = "MM"
         digits = text.split(".")[0]
     else:
-        m = _CODE_RE.match(text)
+        m = _CODE_RE.fullmatch(text)
         if not m:
             return None
-        digits = m.group(1)
-    n = int(digits)
-    return f"MM{n}" if n > 0 else None
+        prefix, digits = m.groups()
+    try:
+        number = int(digits)
+    except ValueError:
+        return None
+    if number <= 0:
+        return None
+    code = f"INT{number:04d}" if prefix == "INT" else f"MM{number}"
+    return code if len(code) <= 16 else None
 
 
 # ── emails ────────────────────────────────────────────────────────────────────

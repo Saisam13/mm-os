@@ -401,8 +401,9 @@ export const mock: MmosApi = {
       const e = EMPLOYEES.find((x) => x.user_id === userId)
       if (e) e.is_active = isActive
     },
-    async setPin() {
+    async setPin(_userId, pin) {
       await delay(200)
+      return { pin: pin === undefined ? mockPin() : pin }
     },
 
     async listAccounts(dept) {
