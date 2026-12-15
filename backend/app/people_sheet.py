@@ -123,8 +123,8 @@ INSTRUCTIONS = [
      "Nothing is written until you have reviewed the dry run and confirmed.", False),
     ("", False),
     ("Columns", True),
-    ("Employee ID: MM followed by the number, e.g. MM115. No zeros in front, no dashes or spaces "
-     "(the upload corrects these and lists every correction).", False),
+    ("Employee ID: use MM codes such as MM115 or intern codes such as INT0001. "
+     "The upload standardizes padding and separators and lists every correction.", False),
     ("Full name, Department: required. Pick the department from the list.", False),
     ("Official email: the company address (@m-mines.com). The person signs in with Google on this "
      "address directly.", False),
@@ -497,10 +497,6 @@ def role_names(db: OrmSession) -> dict[str, dict[str, str]]:
 
 
 # ── plan / apply ──────────────────────────────────────────────────────────────
-def _find_employee(db: OrmSession, code: str, index: dict[str, Employee]) -> Employee | None:
-    return db.scalar(select(Employee).where(Employee.employee_code == code)) or index.get(code)
-
-
 def run_import(
     db: OrmSession,
     parsed: ParsedSheet,
@@ -512,7 +508,11 @@ def run_import(
     """Apply the sheet to the session. The caller commits, or rolls back for a dry run."""
     now = datetime.now(timezone.utc)
     skip = {k.lower() for k in (skip or set())}
-    index = {normalize_code(e.employee_code): e for e in db.scalars(select(Employee)) if normalize_code(e.employee_code)}
+    employees_by_code: dict[str, list[Employee]] = defaultdict(list)
+    for employee in db.scalars(select(Employee)):
+        code = normalize_code(employee.employee_code)
+        if code is not None:
+            employees_by_code[code].append(employee)
     out_rows: list[dict] = []
     sheet_users: dict[str, tuple[User, Employee, SheetRow]] = {}
     counts = Counter()
@@ -532,7 +532,15 @@ def run_import(
             counts["duplicates"] += 1
             continue
 
-        emp = _find_employee(db, r.code, index)
+        matches = employees_by_code[r.code]
+        emp = next((e for e in matches if e.employee_code == r.code), None)
+        if emp is None and len(matches) > 1:
+            entry["status"] = "reject"
+            entry["errors"].append(f"employee ID {r.code} matches multiple records")
+            counts["rejected"] += 1
+            continue
+        if emp is None and matches:
+            emp = matches[0]
         if emp is not None and emp.job_title == FUNCTIONAL_JOB_TITLE:
             entry["status"] = "reject"
             entry["errors"].append(f"{emp.employee_code} is a shared mailbox account, not a person")
@@ -561,7 +569,7 @@ def run_import(
             )
             db.add(emp)
             db.flush()
-            index[r.code] = emp
+            employees_by_code[r.code].append(emp)
             status = "create"
         else:
             if emp.employee_code != r.code:

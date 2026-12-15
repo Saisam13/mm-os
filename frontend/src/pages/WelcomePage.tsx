@@ -73,7 +73,7 @@ export function WelcomePage() {
         <form onSubmit={submit}>
           {err ? <div className="form-err">{err}</div> : null}
           <label className="fl" htmlFor="w-code">Employee code</label>
-          <input id="w-code" className="fi" value={code} onChange={(e) => setCode(e.target.value)} placeholder="MM115" required autoComplete="username" />
+          <input id="w-code" className="fi" value={code} onChange={(e) => setCode(e.target.value)} placeholder="MM115 or INT0001" required autoComplete="username" />
           <div className="f2" style={{ marginTop: 10 }}>
             <div>
               <label className="fl" htmlFor="w-pin">{existingPin ? 'Current PIN' : 'New PIN (4–8 digits)'}</label>

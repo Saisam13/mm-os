@@ -108,7 +108,7 @@ export const client: MmosApi = {
     setUserActive: (userId, isActive) =>
       req(`/api/admin/users/${userId}`, { method: 'PATCH', body: JSON.stringify({ is_active: isActive }) }),
     setPin: (userId, pin) =>
-      req(`/api/admin/users/${userId}/pin`, {
+      req<{ pin: string | null }>(`/api/admin/users/${userId}/pin`, {
         method: 'POST',
         body: JSON.stringify(pin === null ? { clear: true } : { pin }),
       }),

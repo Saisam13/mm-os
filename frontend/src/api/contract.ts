@@ -32,7 +32,7 @@ export interface MmosApi {
     createPerson(payload: Record<string, unknown>): Promise<{ employee: AdminEmployee; grants_created: number }>
     updateEmployee(id: string, patch: Partial<AdminEmployee>): Promise<AdminEmployee>
     setUserActive(userId: string, isActive: boolean): Promise<void>
-    setPin(userId: string, pin: string | null): Promise<void>
+    setPin(userId: string, pin?: string | null): Promise<{ pin: string | null }>
 
     // functional-mailbox accounts ("add & customize")
     listAccounts(dept?: string): Promise<FunctionalAccount[]>
