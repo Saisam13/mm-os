@@ -117,6 +117,10 @@ export function PeoplePage() {
             setRows((r) => r?.map((x) => (x.id === updated.id ? updated : x)) ?? r)
             setSelected(updated)
           }}
+          onDeleted={(deletedId) => {
+            setRows((r) => r?.filter((x) => x.id !== deletedId) ?? r)
+            setSelected(null)
+          }}
         />
       ) : null}
       {adding ? <AddPersonFlow departments={departments} services={canGrant ? services : []} onCancel={() => setAdding(false)} onCreated={() => { setAdding(false); reload() }} /> : null}
@@ -131,6 +135,7 @@ function PersonDrawer({
   departments,
   onClose,
   onSaved,
+  onDeleted,
 }: {
   employee: AdminEmployee
   isAdmin: boolean
@@ -138,9 +143,11 @@ function PersonDrawer({
   departments: AdminDepartment[]
   onClose: () => void
   onSaved: (e: AdminEmployee) => void
+  onDeleted: (id: string) => void
 }) {
   const [form, setForm] = useState(employee)
   const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
   const [pin, setPin] = useState('')
   const [pinBusy, setPinBusy] = useState(false)
   const [pinMsg, setPinMsg] = useState<string | null>(null)
@@ -148,13 +155,23 @@ function PersonDrawer({
   const [issuedPin, setIssuedPin] = useState<string | null>(null)
   const [confirmDeactivate, setConfirmDeactivate] = useState<{ grantCount: number } | null>(null)
   const [deactivating, setDeactivating] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
 
-  useEffect(() => setForm(employee), [employee])
+  useEffect(() => {
+    setForm(employee)
+    setSaveError(null)
+    setDeleteError(null)
+  }, [employee])
 
   async function save() {
     setSaving(true)
+    setSaveError(null)
     try {
       const updated = await mmosApi.admin.updateEmployee(employee.id, {
+        employee_code: form.employee_code,
+        full_name: form.full_name,
         department_id: form.department_id,
         division: form.division,
         job_title: form.job_title,
@@ -163,6 +180,8 @@ function PersonDrawer({
         notes: form.notes,
       })
       onSaved({ ...employee, ...updated })
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Could not save changes.')
     } finally {
       setSaving(false)
     }
@@ -215,8 +234,32 @@ function PersonDrawer({
     }
   }
 
+  async function doDelete() {
+    setDeleting(true)
+    setDeleteError(null)
+    try {
+      await mmosApi.admin.deleteEmployee(employee.id)
+      setConfirmDelete(false)
+      onDeleted(employee.id)
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : 'Could not delete person.')
+      setConfirmDelete(false)
+    } finally {
+      setDeleting(false)
+    }
+  }
+
   return (
     <Panel open onClose={onClose} eyebrow={employee.employee_code} title={employee.full_name}>
+      {saveError ? <div className="form-err" role="alert">{saveError}</div> : null}
+      <div className="field">
+        <label htmlFor="e-code">Employee code</label>
+        <input id="e-code" value={form.employee_code} onChange={(e) => setForm({ ...form, employee_code: e.target.value })} placeholder="MM115 or INT0001" />
+      </div>
+      <div className="field">
+        <label htmlFor="e-name">Full name</label>
+        <input id="e-name" value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} />
+      </div>
       <div className="field">
         <label htmlFor="e-dept">Department</label>
         <select id="e-dept" value={form.department_id ?? ''} onChange={(e) => { const d = departments.find((x) => x.id === e.target.value); setForm({ ...form, department_id: e.target.value, hr_department: d?.name ?? form.hr_department }) }}>
@@ -269,15 +312,21 @@ function PersonDrawer({
       {isAdmin && employee.user_id ? <ViewAs userId={employee.user_id} /> : null}
 
       <div className="eyebrow" style={{ margin: '22px 0 8px' }}>Access</div>
+      {deleteError ? <div className="form-err" role="alert">{deleteError}</div> : null}
       {employee.is_platform_admin ? (
         <span className="chip pet">Protected IT Admin · no normal deactivate action</span>
-      ) : employee.is_active === false ? (
-        <>
-          <span className="chip" style={{ marginRight: 8 }}>Deactivated</span>
-          <button className="btn-q" onClick={doReactivate} disabled={deactivating}>{deactivating ? 'Reactivating…' : 'Reactivate person'}</button>
-        </>
       ) : (
-        <button className="btn-q btn-danger" onClick={openDeactivateConfirm}>Deactivate person</button>
+        <div className="row-actions">
+          {employee.is_active === false ? (
+            <>
+              <span className="chip">Deactivated</span>
+              <button className="btn-q" onClick={doReactivate} disabled={deactivating}>{deactivating ? 'Reactivating…' : 'Reactivate person'}</button>
+            </>
+          ) : (
+            <button className="btn-q btn-danger" onClick={openDeactivateConfirm}>Deactivate person</button>
+          )}
+          <button className="btn-q btn-danger" onClick={() => setConfirmDelete(true)}>Delete person</button>
+        </div>
       )}
 
       {confirmDeactivate ? (
@@ -288,6 +337,17 @@ function PersonDrawer({
           busy={deactivating}
           onConfirm={doDeactivate}
           onCancel={() => setConfirmDeactivate(null)}
+        />
+      ) : null}
+
+      {confirmDelete ? (
+        <ConfirmDialog
+          title={`Delete ${employee.full_name} (${employee.employee_code})?`}
+          body="Permanently deletes this person, their sign-in account, and all service grants so the employee code or email can be reused. This cannot be undone."
+          confirmLabel="Delete permanently"
+          busy={deleting}
+          onConfirm={doDelete}
+          onCancel={() => setConfirmDelete(false)}
         />
       ) : null}
     </Panel>
@@ -423,7 +483,7 @@ function AddPersonFlow({ departments, services, onCancel, onCreated }: { departm
   return <div className="confirm-scrim" onClick={onCancel}><div className="confirm-box" onClick={(e) => e.stopPropagation()} style={{ width: 680, maxWidth: '94vw' }}>
     <div className="eyebrow">Step {step} of 5</div><h2>Add person</h2>
     {error ? <div className="form-err" role="alert">{error}</div> : null}
-    {step === 1 ? <><div className="field"><label>Employee code</label><input value={form.employee_code} onChange={(e) => setForm({ ...form, employee_code: e.target.value })} /></div><div className="field"><label>Full name</label><input value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} /></div><div className="field"><label>Work email</label><input type="email" value={form.work_email} onChange={(e) => setForm({ ...form, work_email: e.target.value })} /></div><div className="field"><label>HR onboarding reference (optional)</label><input value={form.onboarding_ref} onChange={(e) => setForm({ ...form, onboarding_ref: e.target.value })} /></div><div className="field"><label>Division</label><input value={form.division} onChange={(e) => setForm({ ...form, division: e.target.value })} /></div><div className="field"><label>Job title</label><input value={form.job_title} onChange={(e) => setForm({ ...form, job_title: e.target.value })} /></div><div className="field"><label>Band</label><input value={form.band} onChange={(e) => setForm({ ...form, band: e.target.value })} /></div></> : null}
+    {step === 1 ? <><div className="field"><label>Employee code</label><input value={form.employee_code} onChange={(e) => setForm({ ...form, employee_code: e.target.value })} placeholder="MM115 or INT0001" /></div><div className="field"><label>Full name</label><input value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} /></div><div className="field"><label>Work email</label><input type="email" value={form.work_email} onChange={(e) => setForm({ ...form, work_email: e.target.value })} /></div><div className="field"><label>HR onboarding reference (optional)</label><input value={form.onboarding_ref} onChange={(e) => setForm({ ...form, onboarding_ref: e.target.value })} /></div><div className="field"><label>Division</label><input value={form.division} onChange={(e) => setForm({ ...form, division: e.target.value })} /></div><div className="field"><label>Job title</label><input value={form.job_title} onChange={(e) => setForm({ ...form, job_title: e.target.value })} /></div><div className="field"><label>Band</label><input value={form.band} onChange={(e) => setForm({ ...form, band: e.target.value })} /></div></> : null}
     {step === 2 ? <div className="field"><label htmlFor="new-dept">Existing department</label><select id="new-dept" value={form.department_id} onChange={(e) => setForm({ ...form, department_id: e.target.value })}>{departments.filter((d) => d.is_active).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select><div className="muted">Department names are controlled to prevent duplicate spellings.</div></div> : null}
     {step === 3 ? <><div className="field"><label htmlFor="service-search">Search services</label><input id="service-search" value={search} onChange={(e) => setSearch(e.target.value)} /></div>{serviceList.map((s) => <label className="grant-row" key={s.slug}><input type="checkbox" checked={Boolean(selected[s.slug])} onChange={() => toggleService(s.slug)} /><span className="g"><span className="nm">{s.name}</span><span className="mt">{s.tagline}</span></span></label>)}</> : null}
     {step === 4 ? Object.keys(selected).length === 0 ? <EmptyState title="No services selected" hint="Continue to create the person without service access." /> : services.filter((s) => selected[s.slug]).map((s) => <div key={s.slug} style={{ marginBottom: 18 }}><strong>{s.name}</strong>{s.roles.map((r) => <label className="grant-row" key={r.key}><input type="checkbox" checked={selected[s.slug]?.includes(r.key)} onChange={() => toggleRole(s.slug, r.key)} /><span className="g"><span className="nm">{r.name}</span><span className="mt">{r.description}</span></span></label>)}</div>) : null}

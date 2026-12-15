@@ -105,6 +105,8 @@ export const client: MmosApi = {
     createPerson: (payload) => req('/api/admin/people', { method: 'POST', body: JSON.stringify(payload) }),
     updateEmployee: (id, patch) =>
       req(`/api/admin/employees/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
+    deleteEmployee: (id) =>
+      req(`/api/admin/employees/${id}`, { method: 'DELETE' }),
     setUserActive: (userId, isActive) =>
       req(`/api/admin/users/${userId}`, { method: 'PATCH', body: JSON.stringify({ is_active: isActive }) }),
     setPin: (userId, pin) =>

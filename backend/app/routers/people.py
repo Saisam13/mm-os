@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session as OrmSession
 from .. import people_sheet
 from ..db import get_db
 from ..deps import audit, client_ip, current_user, has_capability, require_admin, require_capability
-from ..departments import clean_email, is_company_email
+from ..departments import clean_email, is_company_email, normalize_code
 from ..onboarding import PersonalEmail, personal_email_for
 from ..models import Department, Employee, Grant, Revocation, Service, ServiceRole, Session, User, UserCapability
 from ..provision import (
@@ -342,8 +342,25 @@ def update_employee(employee_id: str, body: dict, request: Request, admin: User 
             protect_credential_target(db, admin, emp.user)
     if "status" in body and body["status"] not in {"active", "suspended", "exited"}:
         raise HTTPException(422, {"error": "invalid_status"})
-    if any(key not in {*EMPLOYEE_PATCH_FIELDS, "department_id"} for key in body):
+    if any(key not in {*EMPLOYEE_PATCH_FIELDS, "department_id", "employee_code"} for key in body):
         raise HTTPException(422, {"error": "unknown_fields"})
+    if "employee_code" in body:
+        new_code = str(body["employee_code"] or "").strip()
+        if not new_code or len(new_code) > 16:
+            raise HTTPException(422, {"error": "bad_code", "message": "Enter a valid employee code (1–16 characters)."})
+        norm_new = normalize_code(new_code)
+        others = db.scalars(select(Employee).where(Employee.id != emp.id)).all()
+        if any(
+            o.employee_code.upper() == new_code.upper() or (norm_new and normalize_code(o.employee_code) == norm_new)
+            for o in others
+        ):
+            raise HTTPException(409, {"error": "code_taken", "message": f"Employee code {new_code} is already assigned to another person."})
+        emp.employee_code = new_code
+    if "full_name" in body:
+        new_name = str(body["full_name"] or "").strip()
+        if not new_name:
+            raise HTTPException(422, {"error": "bad_name", "message": "Full name cannot be empty."})
+        body = {**body, "full_name": new_name}
     if any(key in body for key in ("approval_level", "is_approver", "manager_id", "band")):
         require_target(db, admin, "people.authority", emp)
     protected_status_change = (
@@ -393,6 +410,46 @@ def update_employee(employee_id: str, body: dict, request: Request, admin: User 
     audit(db, action="employee.update", actor_user_id=admin.id, target_type="employee", target_id=emp.id, fields=list(body))
     db.commit()
     return _employee_out(emp)
+
+
+@router.delete("/employees/{employee_id}", status_code=204)
+def delete_employee(
+    employee_id: str,
+    request: Request,
+    admin: User = Depends(require_capability("people.edit", allow_scoped=True)),
+    db: OrmSession = Depends(get_db),
+):
+    """Permanently remove an employee record (and its linked user/grants via CASCADE).
+
+    Intended for cleaning up mistaken entries. Protected IT Admin accounts and the
+    calling administrator's own record cannot be deleted.
+    """
+    emp = _get_or_404(db, Employee, employee_id, "employee_not_found")
+    require_target(db, admin, "people.edit", emp)
+    if admin.employee_id == emp.id:
+        raise HTTPException(409, {"error": "self_delete", "message": "You cannot delete your own account."})
+    if emp.user:
+        protect_identity_target(db, admin, emp.user)
+        if emp.user.is_platform_admin:
+            audit(db, action="admin.protected_attempt", actor_user_id=admin.id,
+                  target_type="employee", target_id=emp.id, ip=client_ip(request), requested=["delete"])
+            db.commit()
+            raise HTTPException(403, {"error": "protected_admin", "message": "Protected IT Admin accounts cannot be deleted."})
+        revoke_identity(db, emp.user, reason="employee_deleted", actor_id=admin.id)
+    audit(
+        db,
+        action="employee.delete",
+        actor_user_id=admin.id,
+        target_type="employee",
+        target_id=emp.id,
+        ip=client_ip(request),
+        employee_code=emp.employee_code,
+        full_name=emp.full_name,
+        work_email=emp.work_email,
+    )
+    db.delete(emp)
+    db.commit()
+    return Response(status_code=204)
 
 
 # ── sign-in emails ───────────────────────────────────────────────────────────

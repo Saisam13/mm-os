@@ -396,6 +396,12 @@ export const mock: MmosApi = {
       Object.assign(e, patch)
       return e
     },
+    async deleteEmployee(id) {
+      await delay(200)
+      const idx = EMPLOYEES.findIndex((x) => x.id === id)
+      if (idx === -1) throw new ApiRequestError(404, { error: 'not_found', message: 'Employee not found.', request_id: 'mock' })
+      EMPLOYEES.splice(idx, 1)
+    },
     async setUserActive(userId, isActive) {
       await delay(250)
       const e = EMPLOYEES.find((x) => x.user_id === userId)
