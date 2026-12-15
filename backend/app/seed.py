@@ -1,6 +1,7 @@
 """Employee-sheet importer. Owned by A1 (Identity). See docs/02-data-model.md "Seeding".
 
     python -m app.seed --xlsx <path> [--commit]
+    python -m app.seed --register-performance
 
 Dry run by default: prints a diff (new / changed / missing / conflicting) and writes
 nothing. `--commit` applies it. Re-importing is idempotent and never silently orphans a
@@ -34,6 +35,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import BinaryIO
+from urllib.parse import urlsplit
 
 import openpyxl
 from sqlalchemy import delete, func, select
@@ -311,6 +313,7 @@ ERPNEXT_URL = os.environ.get(
     "MMOS_SVC_ERPNEXT_URL", "https://minimines.m.frappe.cloud/app/home"
 )
 TWENTY_URL = os.environ.get("MMOS_SVC_TWENTY_URL", "https://crm.m-mines.in")
+PERFORMANCE_URL_ENV = "MMOS_SVC_PERFORMANCE_URL"
 
 # Each role tuple is (key, name, description). `description` is shown inline on the Access
 # page (brand/UI-DECISIONS.md "Access page - four capabilities": "role meanings shown
@@ -422,6 +425,31 @@ SERVICES: list[dict] = [
 LOWEST_ROLES: dict[str, str] = {"servicedesk": "requester", "spokedi": "viewer", "ocr": "viewer"}
 
 
+def seed_performance_service(db: OrmSession, base_url: str) -> bool:
+    """Register the configured tracker once. Its manifest supplies the access catalog."""
+    if not base_url or db.scalar(select(Service.id).where(Service.slug == "performance")) is not None:
+        return False
+
+    message = f"{PERFORMANCE_URL_ENV} must be an HTTPS base URL without credentials, query or fragment"
+    try:
+        url = urlsplit(base_url)
+        port = url.port
+    except ValueError:
+        raise ValueError(message) from None
+    if (
+        url.scheme != "https" or not url.hostname or url.username is not None or port == 0
+        or any(char.isspace() or char in "\\?#" for char in base_url)
+    ):
+        raise ValueError(message)
+
+    db.add(Service(
+        slug="performance", name="Performance Tracking", category="hr",
+        base_url=base_url.rstrip("/"), launch_mode="embed",
+    ))
+    db.flush()
+    return True
+
+
 def seed_services(db: OrmSession) -> list[str]:
     """Idempotent: only creates slugs that don't already exist. Never updates or deletes an
     existing row, so a base_url (or anything else) an admin has since hand-edited is never
@@ -447,6 +475,8 @@ def seed_services(db: OrmSession) -> list[str]:
             db.refresh(svc)
             roles_io.apply(db, svc, doc, actor=None, dry_run=False)
         created.append(spec["slug"])
+    if seed_performance_service(db, os.environ.get(PERFORMANCE_URL_ENV, "").strip()):
+        created.append("performance")
     return created
 
 
@@ -1015,9 +1045,13 @@ def _print_diff(diff: ImportDiff) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Import the employee/role/access spreadsheet.")
+    parser = argparse.ArgumentParser(description="Import the employee spreadsheet or seed service registry records.")
     parser.add_argument("--xlsx", default=str(DEFAULT_XLSX_PATH), help="Path to the .xlsx source")
     parser.add_argument("--commit", action="store_true", help="Apply the diff. Default is dry-run.")
+    parser.add_argument(
+        "--register-performance", action="store_true",
+        help=f"Register Performance Tracking from {PERFORMANCE_URL_ENV}. Only creates a missing service row.",
+    )
     parser.add_argument(
         "--seed-demo", action="store_true",
         help="Dev machine only: read --xlsx, WIPE existing employees/users/grants, and reseed "
@@ -1040,6 +1074,18 @@ def main(argv: list[str] | None = None) -> int:
              "only for a throwaway demo database that has seen real logins/admin actions.",
     )
     args = parser.parse_args(argv)
+
+    if args.register_performance:
+        base_url = os.environ.get(PERFORMANCE_URL_ENV, "").strip()
+        if not base_url:
+            parser.error(f"--register-performance requires {PERFORMANCE_URL_ENV}")
+        with SessionLocal.begin() as db:
+            try:
+                created = seed_performance_service(db, base_url)
+            except ValueError as exc:
+                parser.error(str(exc))
+        print(f"[seed] performance: {'created' if created else 'existing registration preserved'}")
+        return 0
 
     if args.dump_demo_fixture:
         content = dump_demo_fixture(args.xlsx)

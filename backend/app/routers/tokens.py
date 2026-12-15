@@ -78,7 +78,14 @@ def _mint(
     """Mint one pass for `service`, or 403 (audited) when the person holds no live grant."""
     grants = live_grants(db, user.id, service) if service is not None else []
 
-    if service is None or not grants:
+    roles, permissions = token_access(grants)
+    grant_expiries = [g.expires_at for g in grants if g.expires_at is not None]
+    if service is not None and service.slug == "performance":
+        from ..performance_access import effective_access
+        resolved, grant_expiries = effective_access(db, user, employee, service)
+        roles = sorted({r.key for r in resolved})
+        permissions = sorted({p for r in resolved for p in r.permissions or []})
+    if service is None or not roles:
         audit(
             db,
             action="token.denied",
@@ -96,8 +103,6 @@ def _mint(
             },
         )
 
-    roles, permissions = token_access(grants)
-    grant_expiries = [g.expires_at for g in grants if g.expires_at is not None]
     token, jti, ttl = mint_service_token(
         user=user, employee=employee, service_slug=service.slug,
         roles=roles, permissions=permissions,

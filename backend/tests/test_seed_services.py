@@ -6,13 +6,15 @@ container start) must never duplicate a row or clobber a URL an admin has since 
 """
 from __future__ import annotations
 
+import pytest
 from sqlalchemy import select
 
 from app import models
-from app.seed import SERVICES, seed_services
+from app.seed import SERVICES, main, seed_services
 
 
-def test_seed_services_creates_every_slug_once(db):
+def test_seed_services_creates_every_slug_once(db, monkeypatch):
+    monkeypatch.delenv("MMOS_SVC_PERFORMANCE_URL", raising=False)
     created = seed_services(db)
     db.commit()
 
@@ -102,3 +104,65 @@ def test_seed_services_spokedi_has_the_four_roles(db):
     roles = sorted(svc.roles, key=lambda r: r.sort_order)
     assert [r.key for r in roles] == ["viewer", "production", "head", "it"]
     assert [r.key for r in roles if r.is_default] == ["viewer"]
+
+
+def test_seed_services_registers_performance_only_when_configured(db, monkeypatch):
+    monkeypatch.setenv("MMOS_SVC_PERFORMANCE_URL", "  ")
+    assert "performance" not in seed_services(db)
+    db.commit()
+
+    monkeypatch.setenv("MMOS_SVC_PERFORMANCE_URL", " https://tracker.example.org/ ")
+    assert seed_services(db) == ["performance"]
+    db.commit()
+
+    service = db.scalar(select(models.Service).where(models.Service.slug == "performance"))
+    assert (service.name, service.category) == ("Performance Tracking", "hr")
+    assert (service.base_url, service.launch_mode) == ("https://tracker.example.org", "embed")
+    assert service.is_active and not service.has_public_surface
+    assert service.service_key_hash is None
+    assert service.permission_catalog == {} and service.roles == []
+    assert db.scalar(select(models.Grant).where(models.Grant.service_id == service.id)) is None
+
+
+def test_register_performance_command_creates_only_tracker_and_preserves_admin_edits(db, monkeypatch):
+    monkeypatch.setenv("MMOS_SVC_PERFORMANCE_URL", "https://tracker.example.org")
+    assert main(["--register-performance"]) == 0
+
+    service, = db.scalars(select(models.Service)).all()
+    assert service.slug == "performance"
+    service.name = "Performance Pilot"
+    service.base_url = "https://pilot.example.org"
+    service.is_active = False
+    service.permission_catalog = {"participate": "Use performance tracking"}
+    db.add(models.ServiceRole(service_id=service.id, key="employee", name="Employee",
+                              permissions=["participate"]))
+    db.commit()
+
+    monkeypatch.setenv("MMOS_SVC_PERFORMANCE_URL", "https://replacement.example.org")
+    assert main(["--register-performance"]) == 0
+    db.expire_all()
+    assert db.scalars(select(models.Service)).all() == [service]
+    assert (service.name, service.base_url, service.is_active) == (
+        "Performance Pilot", "https://pilot.example.org", False,
+    )
+    assert service.permission_catalog == {"participate": "Use performance tracking"}
+    role, = service.roles
+    assert (role.key, role.permissions) == ("employee", ["participate"])
+
+
+@pytest.mark.parametrize("url", [
+    None, "http://tracker.example.org", "https://", "https://tracker.example.org:invalid",
+    "https://user:password@tracker.example.org", "https://tracker.example.org?target=elsewhere",
+    "https://tracker.example.org#fragment",
+])
+def test_register_performance_command_rejects_missing_or_invalid_url(db, monkeypatch, url):
+    if url is None:
+        monkeypatch.delenv("MMOS_SVC_PERFORMANCE_URL", raising=False)
+    else:
+        monkeypatch.setenv("MMOS_SVC_PERFORMANCE_URL", url)
+
+    with pytest.raises(SystemExit) as exc:
+        main(["--register-performance"])
+
+    assert exc.value.code == 2
+    assert db.scalars(select(models.Service)).all() == []
